@@ -10,6 +10,7 @@ export interface LlmOpts {
   model: string;
   timeoutMs: number;
   dailyCalls: number;
+  concurrency?: number;
   baseUrl?: string;
 }
 
@@ -18,6 +19,9 @@ export class Llm {
   private day = '';
   private calls = 0;
   private coolUntil = 0;
+  private active = 0;
+  private queue: (() => void)[] = [];
+  private closed = false;
 
   constructor(
     private log: Logger,
@@ -27,8 +31,26 @@ export class Llm {
     this.ai = new GoogleGenAI({ apiKey, ...(baseUrl && { httpOptions: { baseUrl } }) });
   }
 
+  // queued requests give up, so shutdown isn't stuck behind them
+  close(): void {
+    this.closed = true;
+  }
+
   // null means no usable answer; callers treat it as HOLD
   async ask<T extends z.ZodType>(cid: string, system: string, input: unknown, schema: T): Promise<z.infer<T> | null> {
+    // every symbol closes its 5m bar at once
+    if (this.active < (this.opts.concurrency ?? 3)) this.active++;
+    else await new Promise<void>((go) => this.queue.push(go));
+    try {
+      return this.closed ? null : await this.send(cid, system, input, schema);
+    } finally {
+      const next = this.queue.shift();
+      if (next) next();
+      else this.active--;
+    }
+  }
+
+  private async send<T extends z.ZodType>(cid: string, system: string, input: unknown, schema: T): Promise<z.infer<T> | null> {
     const log = this.log.child({ cid });
     if (Date.now() < this.coolUntil) return null;
     // client-side abort only: the API rejects server deadlines under 10s

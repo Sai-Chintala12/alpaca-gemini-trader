@@ -43,6 +43,7 @@ const llm = new Llm(log, {
   model: env.GEMINI_MODEL,
   timeoutMs: env.GEMINI_TIMEOUT_MS,
   dailyCalls: env.GEMINI_DAILY_CALLS,
+  concurrency: env.GEMINI_CONCURRENCY,
 });
 const desk = new Desk(api, bus, db, feed, llm, log);
 bus.on('ind:snapshot', ({ cid, snap }) => {
@@ -73,6 +74,7 @@ const monitor = new Monitor(api, db, bus, feed, router, log, env.ENTRY_TTL_SEC *
 shutdown.add('monitor', () => monitor.stop());
 shutdown.add('feed', () => {
   gate.close();
+  llm.close();
   feed.stop();
 });
 

@@ -40,6 +40,7 @@ Run `npm run agents:check` after a build to make one real call per agent and pri
 - The risk reviewer can confirm or veto. It cannot reverse the momentum call.
 - Timeout, rate limit, bad JSON or a failed news lookup all give HOLD. A 429 pauses calls for 60s.
 - One retry on a 5xx, inside the same `GEMINI_TIMEOUT_MS`.
+- At most `GEMINI_CONCURRENCY` (3) requests run at once. The timeout starts when a request leaves the queue.
 - Calls stop at `GEMINI_DAILY_CALLS` per day (counted per process). Check your limit in AI Studio.
 - The news agent sees only headlines from the last 24h. There is no earnings calendar.
 

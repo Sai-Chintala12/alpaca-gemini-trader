@@ -3,6 +3,7 @@ import { once } from 'node:events';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { test } from 'node:test';
+import { z } from 'zod';
 import { Bus } from '../core/bus.js';
 import { Db } from '../core/db.js';
 import { createLog } from '../core/log.js';
@@ -118,6 +119,30 @@ test('long only', async () => {
   const exit = await run([sell], { held: true });
   assert.deepEqual([exit.out?.action, exit.sent.length], ['SELL', 1]);
   assert.equal((await run([BUY], { held: true })).out?.rationale, 'already long');
+});
+
+test('caps concurrency and starts the timeout after queueing', async () => {
+  let live = 0;
+  let peak = 0;
+  const srv = createServer((req, res) => {
+    peak = Math.max(peak, ++live);
+    req.resume();
+    setTimeout(() => {
+      live--;
+      res.setHeader('content-type', 'application/json');
+      res.end(JSON.stringify({ candidates: [{ content: { parts: [{ text: '{"ok":true}' }] } }] }));
+    }, 150);
+  });
+  srv.listen(0);
+  await once(srv, 'listening');
+  const baseUrl = `http://127.0.0.1:${(srv.address() as AddressInfo).port}`;
+  // 8 calls, 3 at a time, take ~450ms: longer than one call's timeout
+  const llm = new Llm(log, { apiKey: 'k', model: 'm', timeoutMs: 400, dailyCalls: 20, baseUrl });
+  const out = await Promise.all(Array.from({ length: 8 }, () => llm.ask('c', 's', {}, z.object({ ok: z.boolean() }))));
+  assert.deepEqual(out, Array(8).fill({ ok: true }));
+  assert.equal(peak, 3);
+  srv.closeAllConnections();
+  srv.close();
 });
 
 test('ignores 1m and old bars', async () => {
